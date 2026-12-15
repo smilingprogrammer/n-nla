@@ -22,7 +22,7 @@ The write description points toward health and wellness. Compare that with the v
 
 ## Where the text comes back in
 
-The [notebook](https://colab.research.google.com/drive/19y6ZRPFMKfJttwgxG-UgAppaI0lejbU6?usp=sharing) uses real activations to select neurons for each answer. **Cram** takes 30 strong responders, with up to eight per layer. **Chain** takes one from each of six high-activity layers. Both send the selected read and write vectors to the reader. The selection itself carries information about the answer.
+The [notebook](build-data.ipynb) uses real activations to select neurons for each answer. **Cram** takes 30 strong responders, with up to eight per layer. **Chain** takes one from each of six high-activity layers. Both send the selected read and write vectors to the reader. The selection itself carries information about the answer.
 
 That distinction narrows the claim. The individual description can be generated without showing the reader the passage that activated the neuron. The full experiment still relies on text and activations for calibration, selection and evaluation.
 

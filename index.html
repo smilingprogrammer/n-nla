@@ -173,7 +173,7 @@ dialog::backdrop{background:rgba(3,6,14,.72)}
 <div class="app">
   <header class="top">
     <h1>Reading the neurons behind a model’s answer</h1>
-    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span class="proto" id="proto">Prototype · placeholder data</span><a class="ghost" href="blog.html">Read the article</a><button class="ghost" id="introbtn">How it works</button><button class="ghost" id="nlabtn">What is an NLA?</button><button class="ghost" id="mapbtn">What is map-a0.5?</button><a class="ghost" id="colablink" href="#" target="_blank" rel="noopener noreferrer">Colab notebook ↗</a></div>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span class="proto" id="proto">Prototype · placeholder data</span><a class="ghost" href="blog.html">Read the article</a><button class="ghost" id="introbtn">How it works</button><button class="ghost" id="nlabtn">What is an NLA?</button><button class="ghost" id="mapbtn">What is map-a0.5?</button></div>
   </header>
 
   <nav class="tabs" id="tabs" aria-label="Examples"></nav>
@@ -246,7 +246,7 @@ dialog::backdrop{background:rgba(3,6,14,.72)}
     <p class="why"><b>One neuron.</b> Clicking a ringed neuron gives the reader just its read, then just its write: one soft token in the same prompt.</p>
     <h4 class="ih">Reading the results</h4>
     <p class="why">Compare the cram and chain readings with the real reading of the text’s mean residual stream. When they match, the neurons that fired carry that concept.</p>
-    <p class="why" style="color:var(--muted)">The reader is an NLA, used in a way it wasn’t trained for. <a href="#" id="introto">What that means</a> · <a id="colab2" href="#" target="_blank" rel="noopener noreferrer">Colab notebook ↗</a></p>
+    <p class="why" style="color:var(--muted)">The reader is an NLA, used in a way it wasn’t trained for. <a href="#" id="introto">What that means</a></p>
     <button class="go" id="introgo">Explore</button>
   </div>
 </dialog>
@@ -266,7 +266,7 @@ dialog::backdrop{background:rgba(3,6,14,.72)}
 
 <script>
 /* ======================================================================
-   DATA FORMATS (written by the Colab notebook; this page falls back to placeholders if data/manifest.json is not found)
+   DATA FORMATS (written by the notebook; this page falls back to placeholders if data/manifest.json is not found)
 
    data/manifest.json          [{id, title, question, quality}]
    data/examples/{id}.json     {id, title, question, text, ntok,
@@ -279,7 +279,6 @@ dialog::backdrop{background:rgba(3,6,14,.72)}
                                Both are properties of the neuron, so one shard serves every example.
    ====================================================================== */
 
-const COLAB_URL = 'https://colab.research.google.com/drive/19y6ZRPFMKfJttwgxG-UgAppaI0lejbU6?usp=sharing';
 const NL = 21, NN = 18944;
 const LM = 46, RM = 64, TM = 24, BM = 14, LHT = 22;
 const PW = 1000, LW = PW - LM - RM, PH = TM + NL * LHT + BM, BUS_X = 20, SC = 2;
@@ -521,7 +520,6 @@ const neuronPrompt = (c, kind) => `<details class="pc" open><summary>Prompt and 
   <div class="promptline">${esc(USERP)}<br>&lt;concept&gt; <span class="chip ${kind}">${nid(c)} ${kind}</span> &lt;/concept&gt;</div>
   <ol class="steps">${stepsFor(kind, c).map(t => `<li><b>${t[0]}.</b> ${t[1]}</li>`).join('')}</ol></details>`;
 $('intro-vec').innerHTML = `<div class="rowlab read">Read</div>${pipelineHTML(null, 'read')}<div class="rowlab write">Write</div>${pipelineHTML(null, 'write')}`;
-$('colablink').href = $('colab2').href = COLAB_URL;
 
 const promptList = () => S.prompt === 'cram' ? S.ex.cram : S.ex.chain;
 function renderPrompt(){
