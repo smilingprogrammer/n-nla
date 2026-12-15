@@ -1,0 +1,546 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Reading the neurons behind a model’s answer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&display=swap" rel="stylesheet">
+<style>
+:root{
+  color-scheme:dark;
+  --bg:#080c18; --panel:#101728; --panel-2:#17213a; --line:#25314f; --stage:#060a14;
+  --ink:#e8ecf8; --muted:#8c99bb;
+  --read:#5aa9ff; --read-soft:#14284a; --write:#ff9360; --write-soft:#3a2216; --gold:#ffcf5a;
+  --sans:'Instrument Sans',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --serif:'Newsreader',Georgia,'Times New Roman',serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:14px;line-height:1.45}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--read);outline-offset:2px}
+.app{max-width:1600px;margin:0 auto;padding:16px 22px 40px}
+header.top{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;margin-bottom:12px}
+header.top h1{margin:0;font-family:var(--serif);font-weight:500;font-size:26px;letter-spacing:-.01em}
+.proto{font-size:12px;color:#e9d58a;background:#2b2511;border:1px solid #4d4119;border-radius:99px;padding:2px 10px}
+.ghost{background:none;border:1px solid var(--line);border-radius:6px;padding:5px 12px;font-size:13px;color:var(--ink)}
+.ghost:hover{border-color:#4b5b86}
+
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.tab{background:var(--panel);border:1px solid var(--line);border-radius:99px;padding:6px 14px;font-size:13.5px}
+.tab:hover{border-color:#4b5b86}
+.tab[aria-pressed="true"]{background:var(--ink);color:#0b1020;border-color:var(--ink);font-weight:600}
+.tab i{font-style:normal;font-size:11px;margin-left:8px;color:var(--gold)}
+.tab[aria-pressed="true"] i{color:#8a5a00}
+
+.cols{display:grid;grid-template-columns:minmax(320px,5fr) minmax(0,7fr);gap:18px;align-items:start}
+.left{display:flex;flex-direction:column;gap:10px;min-width:0}
+.right{position:sticky;top:12px;min-width:0}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:11px 14px}
+.box h3{margin:0 0 4px;font-size:13px;font-weight:600;color:var(--muted)}
+.box.text .t{font-family:var(--serif);font-size:15.5px;line-height:1.5;color:#cfd7ec}
+.clamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
+.clamp.open{-webkit-line-clamp:unset;display:block}
+.more{background:none;border:0;padding:0;margin-top:2px;font-size:12px;color:var(--muted);text-decoration:underline}
+.box p.ans{font-family:var(--serif);font-size:16.5px;line-height:1.5;margin:0}
+.box details{margin-top:6px}
+.box summary{cursor:pointer;font-size:12.5px;color:var(--muted)}
+.raw{font-family:var(--mono);font-size:11.5px;white-space:pre-wrap;background:#0b1224;border-radius:4px;padding:8px;margin-top:6px;color:#b9c4e2}
+.real{border-left:3px solid #aab6d8}
+.cramc{border-left:3px solid var(--gold)}
+.chainc{border-left:3px solid var(--gold);border-left-style:dotted}
+table.nl{border-collapse:collapse;width:100%;font-size:12px;margin-top:6px}
+table.nl td{padding:2px 8px 2px 0;font-variant-numeric:tabular-nums}
+table.nl tr{cursor:pointer}
+table.nl tr:hover{background:var(--panel-2)}
+
+.field{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px 12px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:var(--muted);align-items:center;margin-bottom:6px}
+.legend i{display:inline-block;vertical-align:middle;margin-right:5px}
+.ramp{width:60px;height:7px;border-radius:2px;background:linear-gradient(90deg,#243a78,#3a6bff,#9fe8ff,#fff)}
+.ringk{width:11px;height:11px;border:2px solid var(--gold);border-radius:50%}
+.stage{position:relative;line-height:0;background:var(--stage);border-radius:6px;overflow:hidden}
+.stage canvas{width:100%;height:auto;display:block}
+.stage canvas.ov{position:absolute;left:0;top:0}
+.tip{position:absolute;pointer-events:none;background:#fff;color:#14182a;font-size:12px;line-height:1.35;padding:5px 8px;border-radius:4px;box-shadow:0 2px 10px #0008;white-space:nowrap;display:none;z-index:3}
+.pills{margin-top:10px}
+.pills .lab{font-size:12px;color:var(--muted);margin-bottom:5px}
+.pillrow{display:flex;flex-wrap:wrap;gap:5px}
+.pill{font-family:var(--mono);font-size:11px;background:var(--panel-2);border:1px solid var(--line);border-radius:4px;padding:2px 7px}
+.pill:hover,.pill.on{border-color:var(--gold);color:#fff}
+.pill.chain{border-color:#7a6620}
+
+details.anat{margin-top:16px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 14px}
+details.anat>summary{cursor:pointer;font-weight:600;font-size:14px}
+.promptline{font-family:var(--serif);font-size:16px;line-height:2;margin-top:8px;color:#cfd7ec}
+.chip{display:inline-block;font-family:var(--mono);font-size:11.5px;line-height:1.4;border-radius:4px;padding:1px 7px;margin:0 2px;border:1px solid transparent}
+.chip.read{background:var(--read-soft);color:#a8cdff;border-color:#2a4d86}
+.chip.write{background:var(--write-soft);color:#ffc3a3;border-color:#7a4020}
+.chip[aria-pressed="true"]{outline:2px solid var(--ink)}
+.chip.more{background:var(--panel-2);color:var(--muted);cursor:default}
+.sys{margin-top:2px;font-size:12.5px}
+.pipe{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:10px}
+.step{border-top:3px solid var(--read);background:var(--panel-2);border-radius:0 0 4px 4px;padding:7px 10px;font-size:12.5px;line-height:1.35;color:#c4cde6}
+.pipe.write .step{border-top-color:var(--write)}
+.step b{display:block;font-size:13px;color:var(--ink);margin-bottom:1px}
+.note{font-size:13px;color:var(--muted);margin:8px 0 0}
+
+.rh{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px}
+.rh h3{margin:0!important}
+.sm{background:none;border:1px solid var(--line);border-radius:5px;padding:1px 9px;font-size:12px;color:var(--ink);white-space:nowrap}
+.sm:hover{border-color:#4b5b86}
+.why{margin:0 0 8px;font-size:13.5px;color:#c4cde6}
+.why b{color:var(--ink);font-weight:600}
+a.ghost{text-decoration:none;display:inline-block;color:var(--ink)}
+.ih{margin:18px 0 6px;font-size:14px;font-weight:600}
+.rowlab{font-size:12.5px;font-weight:600;margin:10px 0 0}
+.rowlab.read{color:var(--read)} .rowlab.write{color:var(--write)}
+.intro .pipe{margin-top:4px}
+.intro a{color:var(--read)}
+section.anat{margin-top:16px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 14px}
+.anath{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.anath h2{margin:0;font-size:14px;font-weight:600}
+.seg{display:flex;border:1px solid var(--line);border-radius:99px;overflow:hidden}
+.seg button{background:none;border:0;padding:3px 14px;font-size:12.5px}
+.seg button[aria-pressed="true"]{background:var(--ink);color:#0b1020;font-weight:600}
+.pc{margin-top:8px}
+.pc summary{cursor:pointer;font-size:12.5px;color:var(--muted)}
+.pc .promptline{font-size:14.5px;line-height:1.9;margin-top:4px}
+.steps{margin:6px 0 0;padding-left:18px;font-size:12.5px;line-height:1.4;color:#c4cde6}
+.steps li{margin-bottom:2px}
+.steps b{color:var(--ink);font-weight:600}
+.tokrow{margin:8px 0 4px}
+.toklab{display:block;font-size:12px;color:var(--muted);margin:4px 0 3px}
+.tokchips{display:flex;flex-wrap:wrap;gap:4px}
+.tokc{font-family:var(--mono);font-size:12px;line-height:1.5;background:var(--write-soft);border:1px solid #7a4020;color:#ffc3a3;border-radius:4px;padding:0 6px;white-space:pre}
+.tokchips.dim .tokc{background:var(--panel);border-color:var(--line);color:var(--muted)}
+dialog{border:1px solid #34436a;border-radius:10px;background:var(--panel);color:var(--ink);padding:0;width:min(760px,calc(100vw - 24px));max-height:calc(100vh - 32px);overflow:auto}
+dialog::backdrop{background:rgba(3,6,14,.72)}
+.dh{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;padding:14px 18px 8px}
+.dh h3{margin:0;font-family:var(--mono);font-size:20px;font-weight:600}
+.tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:5px}
+.tag{font-size:11.5px;padding:1px 8px;border-radius:99px;background:var(--panel-2);color:var(--muted)}
+.tag.gold{background:#2b2511;color:#e9d58a}
+.nav{display:flex;gap:6px}
+.nav button{width:34px;height:34px;border-radius:6px;border:1px solid var(--line);background:var(--panel-2);font-size:16px;line-height:1}
+.nav button:hover{border-color:#4b5b86}
+.db{padding:0 18px 16px}
+.stats{font-size:12.5px;color:var(--muted);margin:0 0 12px}
+.stats b{color:var(--ink);font-weight:500}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.dir{background:var(--panel-2);border-radius:6px;padding:10px 12px;border-top:3px solid var(--read)}
+.dir.write{border-top-color:var(--write)}
+.dir h4{margin:0 0 4px;font-size:13px;font-weight:600}
+.dir h4 span{font-weight:400;color:var(--muted);margin-left:6px;font-size:12px}
+.dir p{font-family:var(--serif);font-size:16px;line-height:1.5;margin:0}
+.snip{font-family:var(--serif);font-size:15px;line-height:1.55;padding:7px 0;border-top:1px solid var(--line);white-space:pre-wrap}
+.snip mark{background:var(--gold);color:#14182a;padding:0 2px;border-radius:2px}
+.snip small{display:block;font-family:var(--sans);font-size:11.5px;color:var(--muted)}
+.mapbody{padding:0 20px 18px;font-size:14px;color:#c9d1e8}
+.mapbody p{margin:0 0 9px}
+.eq{font-family:var(--mono);font-size:12.5px;background:#0b1224;padding:6px 8px;border-radius:4px;display:block;margin:6px 0;overflow-x:auto;white-space:nowrap}
+
+
+.intro{padding:0 22px 20px}
+.intro .lead{font-family:var(--serif);font-size:19px;line-height:1.4;margin:0 0 14px;color:#dfe5f6}
+.flow{display:flex;flex-wrap:wrap;align-items:stretch;gap:8px;margin:0 0 16px}
+.flow .node{flex:1 1 130px;background:var(--panel-2);border:1px solid var(--line);border-radius:6px;padding:8px 10px;font-size:12.5px;line-height:1.35;color:#c4cde6}
+.flow .node b{display:block;color:var(--ink);font-size:13px;margin-bottom:2px}
+.flow .arr{align-self:center;color:var(--muted);font-size:16px}
+.intro ol{margin:0 0 16px;padding-left:20px;color:#c9d1e8;font-size:14px}
+.intro li{margin-bottom:6px}
+.go{background:var(--ink);color:#0b1020;border:0;border-radius:6px;padding:8px 18px;font-weight:600;font-size:14px}
+.go:hover{background:#fff}
+@media (max-width:700px){.flow .arr{display:none}}
+
+@media (max-width:1100px){
+  .cols{grid-template-columns:minmax(0,1fr)}
+  .right{position:static;order:-1}
+}
+@media (max-width:700px){
+  .app{padding:12px 12px 32px}
+  .two{grid-template-columns:minmax(0,1fr)}
+  .pipe{grid-template-columns:minmax(0,1fr)}
+  header.top h1{font-size:21px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <h1>Reading the neurons behind a model’s answer</h1>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span class="proto" id="proto">Prototype · placeholder data</span><a class="ghost" href="blog.html">Read the article</a><button class="ghost" id="introbtn">How it works</button><button class="ghost" id="nlabtn">What is an NLA?</button><button class="ghost" id="mapbtn">What is map-a0.5?</button><a class="ghost" id="colablink" href="#" target="_blank" rel="noopener noreferrer">Colab notebook ↗</a></div>
+  </header>
+
+  <nav class="tabs" id="tabs" aria-label="Examples"></nav>
+
+  <div class="cols">
+    <section class="left" id="left" aria-label="Readings"></section>
+
+    <section class="right">
+      <div class="field">
+        <div class="legend">
+          <span><i class="ramp"></i>quiet → strong</span>
+          <span><i class="ringk"></i>has a description: click</span>
+          <span><i style="width:16px;height:0;border-top:2px solid var(--gold)"></i>chain</span>
+          <span style="margin-left:auto">one lane per layer · position inside a lane is arbitrary</span>
+        </div>
+        <div class="stage" id="stage">
+          <canvas id="base" role="img" aria-label="Which MLP neurons fired in layers 0 to 20 for the selected text"></canvas>
+          <canvas id="ov" class="ov" aria-hidden="true"></canvas>
+          <div class="tip" id="tip"></div>
+        </div>
+        <div class="pills"><div class="lab">Neurons with descriptions</div><div class="pillrow" id="pills"></div></div>
+      </div>
+    </section>
+  </div>
+
+  <section class="anat" aria-label="Example prompt">
+    <div class="anath"><h2>Example prompt</h2><div class="seg"><button data-w="cram" aria-pressed="true">Cram</button><button data-w="chain" aria-pressed="false">Chain</button></div></div>
+    <div id="anat"></div>
+  </section>
+</div>
+
+<dialog id="dlg" aria-labelledby="dlg-title">
+  <div class="dh">
+    <div><h3 id="dlg-title"></h3><div class="tags" id="dlg-tags"></div></div>
+    <div class="nav"><button id="prev" aria-label="Previous neuron">‹</button><button id="next" aria-label="Next neuron">›</button><button id="close" aria-label="Close">✕</button></div>
+  </div>
+  <div class="db" id="dlg-body"></div>
+</dialog>
+
+<dialog id="mapdlg" aria-labelledby="map-title">
+  <div class="dh"><h3 id="map-title" style="font-family:var(--serif);font-weight:500">What is map-a0.5?</h3><div class="nav"><button id="mapclose" aria-label="Close">✕</button></div></div>
+  <div class="mapbody">
+    <p>The reader (the AV) only understands layer-20 residual vectors, but a neuron’s gate row <i>g</i> lives in its own layer’s MLP input space. map-a0.5 translates it.</p>
+    <p>From about 600 web-text windows we estimate <i>S</i>, the covariance of layer-<i>l</i> MLP inputs, and <i>C</i>, its cross-covariance with the layer-20 residual:</p>
+    <code class="eq">d = C · (S + λI)^(α−1) · g</code>
+    <p>λ is the median eigenvalue of <i>S</i>, for stability.</p>
+    <p><b>α = 1</b> gives <i>C g</i>: the average layer-20 residual when that input is high. <b>α = 0</b> gives the regression <i>C S⁻¹ g</i>: where layer 20 moves if the input moves along <i>g</i>, which is noisy in low-variance directions. <b>α = 0.5</b> whitens halfway between them.</p>
+    <p>The result is normalized, placed at the typical residual scale, and injected into the AV as one soft token.</p>
+  </div>
+</dialog>
+
+
+
+<dialog id="introdlg" aria-labelledby="intro-title">
+  <div class="dh"><h3 id="intro-title" style="font-family:var(--serif);font-weight:500;font-size:22px">How to read this page</h3><div class="nav"><button id="introclose" aria-label="Close">✕</button></div></div>
+  <div class="intro">
+    <p class="lead">The reader describes neurons without ever seeing a word of text. It receives only vectors.</p>
+    <div class="flow">
+      <div class="node"><b>A neuron</b>one of Qwen’s MLP neurons, in layers 0–20</div><span class="arr">→</span>
+      <div class="node"><b>Two vectors</b><span class="chip read">read</span> <span class="chip write">write</span> straight from its weights</div><span class="arr">→</span>
+      <div class="node"><b>Translated</b>by map-a0.5 into the reader’s space</div><span class="arr">→</span>
+      <div class="node"><b>Soft tokens</b>injected where words would go</div>
+    </div>
+    <h4 class="ih">How a neuron becomes two vectors</h4>
+    <div id="intro-vec"></div>
+    <h4 class="ih" id="intro-pick">How neurons are chosen for a text</h4>
+    <p class="why"><b>Strength.</b> How far a neuron moved from its normal activity, times the size of its write, counting only what is specific to this text, so neurons that fire on every token cancel out.</p>
+    <p class="why" id="intro-cram"><b>Cram.</b> The 30 strongest, at most 8 from any one layer, listed from early layers to late. Each gives a read and a write, so the reader gets 60 soft tokens in one prompt.</p>
+    <p class="why" id="intro-chain"><b>Chain.</b> The strongest neuron in each of the 6 layers where firing is strongest, listed from early to late. That is 12 soft tokens: one path through the network.</p>
+    <p class="why"><b>One neuron.</b> Clicking a ringed neuron gives the reader just its read, then just its write: one soft token in the same prompt.</p>
+    <h4 class="ih">Reading the results</h4>
+    <p class="why">Compare the cram and chain readings with the real reading of the text’s mean residual stream. When they match, the neurons that fired carry that concept.</p>
+    <p class="why" style="color:var(--muted)">The reader is an NLA, used in a way it wasn’t trained for. <a href="#" id="introto">What that means</a> · <a id="colab2" href="#" target="_blank" rel="noopener noreferrer">Colab notebook ↗</a></p>
+    <button class="go" id="introgo">Explore</button>
+  </div>
+</dialog>
+
+
+<dialog id="nladlg" aria-labelledby="nla-title">
+  <div class="dh"><h3 id="nla-title" style="font-family:var(--serif);font-weight:500;font-size:22px">What is a natural language autoencoder?</h3><div class="nav"><button id="nlaclose" aria-label="Close">✕</button></div></div>
+  <div class="mapbody">
+    <p>An NLA is a pair of fine-tuned language models. The <b>activation verbalizer</b> (AV) turns a vector from the model’s residual stream into a sentence. The <b>activation reconstructor</b> (AR) turns the sentence back into a vector. Together they form an autoencoder whose bottleneck is a sentence.</p>
+    <p><b>How the AV is meant to be used.</b> It was trained on real layer-20 activations from Qwen2.5-7B-Instruct, taken from chat and web text, and it reads them one at a time: a single vector is injected as one token embedding into a fixed prompt, and the AV writes a description.</p>
+    <p><b>What this page does instead.</b></p>
+    <p>The vectors we give it are not activations. They are neuron weight directions, read and write, carried into layer-20 space by map-a0.5. The AV never saw vectors like these in training.</p>
+    <p>In the cram and chain columns it also gets many vectors at once, up to 60 (30 neurons, a read and a write each), in a prompt with our own instruction and system prompt. It was trained on one.</p>
+    <p>So treat the cram and chain readings as a probe. When they recover the real reading, that is evidence the neurons carry the concept. When they miss, the neurons may not carry it, or the AV may simply be out of its depth. The <b>real residual</b> column is the AV used as intended.</p>
+  </div>
+</dialog>
+
+<script>
+/* ======================================================================
+   DATA FORMATS (written by the Colab notebook; this page falls back to placeholders if data/manifest.json is not found)
+
+   data/manifest.json          [{id, title, question, quality}]
+   data/examples/{id}.json     {id, title, question, text, ntok,
+                                readings:{real,cram,chain}  each {answer, raw},
+                                cram:[{l,n}]   30 neurons, layer order,
+                                chain:[{l,n}]  6 neurons, layer order (may include neurons that are not in cram),
+                                fired:[[l,n,v]] ~250 neurons that light up, v = 20..255 relative brightness (never shown as a number)}
+   data/neurons/L{l}.json      {"n": {read:{answer,raw}, write:{answer,raw}, promoted:[tokens], suppressed:[tokens], top:[{before,hit,after}]}}
+                               read = gate row, write = down_proj column, each mapped through map-a0.5, one soft token each.
+                               Both are properties of the neuron, so one shard serves every example.
+   ====================================================================== */
+
+const COLAB_URL = 'https://colab.research.google.com/drive/19y6ZRPFMKfJttwgxG-UgAppaI0lejbU6?usp=sharing';
+const NL = 21, NN = 18944;
+const LM = 46, RM = 64, TM = 24, BM = 14, LHT = 22;
+const PW = 1000, LW = PW - LM - RM, PH = TM + NL * LHT + BM, BUS_X = 20, SC = 2;
+const laneY = l => TM + (NL - 1 - l) * LHT + LHT / 2;                  // layer 20 on top, layer 0 at the bottom
+const jit = n => ((((n * 2654435761) >>> 0) >> 7) % 9 - 4) * 0.75;     // fixed vertical scatter so a neuron always sits in the same spot
+const posXY = (l, n) => [LM + (n / NN) * LW, laneY(l) + jit(n)];
+
+/* ---------- placeholder generators (used only when data/manifest.json is not found) ---------- */
+function rng(seed){ let a = seed >>> 0; return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const EXAMPLES = [
+  { id:'psychology', title:'Godfather of psychology', question:'Who is considered the godfather of psychology?', quality:'ok' },
+  { id:'soccer', title:'Greatest soccer player', question:'Who is considered the greatest soccer player of all time?', quality:'miss' },
+  { id:'papers', title:'Influential papers', question:'What are the most influential research papers of all time?', quality:'ok' },
+  { id:'bolognese', title:'Pasta bolognese', question:'How is pasta bolognese made?', quality:'ok' },
+  { id:'raptors', title:'2019 Raptors', question:'What made the 2019 Toronto Raptors so special?', quality:'ok' },
+  { id:'cats', title:'Primordial pouch', question:'Why do cats have a primordial pouch?', quality:'ok' },
+  { id:'maillard', title:'Maillard reaction', question:'How does the Maillard reaction work?', quality:'ok' },
+  { id:'rayquaza', title:'Rayquaza', question:'Why is Rayquaza so cool?', quality:'ok' }
+];
+function fakeExample(meta){
+  const r = rng([...meta.id].reduce((s, c) => s * 31 + c.charCodeAt(0), 7));
+  const used = {}, seen = new Set(), cram = [], fired = [];
+  while (cram.length < 30){
+    const l = 4 + Math.floor(r() * 17), n = Math.floor(r() * NN), k = l + ':' + n;
+    if ((used[l] || 0) >= 8 || seen.has(k)) continue;
+    used[l] = (used[l] || 0) + 1; seen.add(k); fired.push([l, n, 175 + Math.floor(r() * 80)]); cram.push({ l, n });
+  }
+  cram.sort((a, b) => a.l - b.l || a.n - b.n);
+  while (fired.length < 250){
+    const l = Math.min(20, Math.floor(3 + r() * 10 + r() * 8)), n = Math.floor(r() * NN), k = l + ':' + n;
+    if (seen.has(k)) continue; seen.add(k); fired.push([l, n, 30 + Math.floor(Math.pow(r(), 1.8) * 140)]);
+  }
+  const first = {}; cram.forEach(c => { if (!(c.l in first)) first[c.l] = c; });
+  const lays = Object.keys(first).map(Number).sort((a, b) => a - b), step = Math.max(1, Math.floor(lays.length / 6));
+  const chain = lays.filter((_, i) => i % step === 0).slice(0, 6).map((l, k) => k % 3 === 1 ? { l, n: Math.floor(r() * NN) } : { l, n: first[l].n });   // some chain neurons are not in cram
+  chain.forEach(c => { if (!fired.some(f => f[0] === c.l && f[1] === c.n)) fired.push([c.l, c.n, 150]); });
+  const miss = meta.quality === 'miss', rd = what => ({ answer:`[placeholder] ${what}`, raw:`<explanation>[placeholder] ${what}</explanation>` });
+  return { id:meta.id, title:meta.title, question:meta.question, text:`Placeholder text. The real text is Qwen’s reply to “${meta.question}”`, ntok:120, cram, chain, fired,
+    readings:{ real: rd('The reader’s description of the mean layer-20 residual over this text appears here.'),
+      cram: rd(miss ? 'Here the reading from the 30 crammed neurons drifts away from the real reading.' : 'The reading from the 30 crammed read and write vectors appears here.'),
+      chain: rd(miss ? 'The chain reading also misses the real reading here, on purpose.' : 'The reading from the one-neuron-per-layer chain appears here.') } };
+}
+function fakeNeuron(l, n){
+  const ctx = (hit) => ({ before:'Placeholder context that comes before the token, with enough words to show how much surrounding text there is. Then ', hit, after:' and some more context that follows it, to the end of the window.' });
+  return { read:{ answer:`[placeholder] One-slot description of what L${l}·N${n} listens for.`, raw:`<explanation>[placeholder] read description for L${l}·N${n}</explanation>` },
+    write:{ answer:`[placeholder] One-slot description of what L${l}·N${n} writes into the residual stream.`, raw:`<explanation>[placeholder] write description for L${l}·N${n}</explanation>` },
+    promoted:[' placeholder', ' tokens', ' appear', ' here', ' as', ' chips', ' of', ' the', ' words', ' it'], suppressed:[' other', ' words', ' it', ' pushes', ' down'],
+    top:[ctx('fired'), ctx('fired'), ctx('fired')] };
+}
+
+/* ---------- loaders: the real files when present, placeholders otherwise ---------- */
+const DATA = fetch('data.json').then(r => r.json()); let REAL = false; const cache = {}, shards = {};
+const keyOf = c => c.l + ':' + c.n;
+async function getJSON(path){ const item = (await DATA)[path]; if (!item) throw new Error(path); return item; }
+function finalize(ex){
+  ex.cramSet = new Set(ex.cram.map(keyOf)); ex.chainSet = new Set(ex.chain.map(keyOf)); const seen = new Set(), all = [];
+  [...ex.cram, ...ex.chain].forEach(c => { if (!seen.has(keyOf(c))){ seen.add(keyOf(c)); all.push({ l:c.l, n:c.n }); } });
+  ex.described = all.sort((a, b) => a.l - b.l || a.n - b.n); return ex;      // every neuron that has a description, in layer order
+}
+async function loadManifest(){
+  try { const m = await getJSON('manifest.json'); REAL = true; return m; }
+  catch (e) { REAL = false; return EXAMPLES.map(e => ({ id:e.id, title:e.title, question:e.question, quality:e.quality })); }
+}
+async function loadExample(id){
+  if (!cache[id]) cache[id] = finalize(REAL ? await getJSON(`examples/${id}.json`) : fakeExample(EXAMPLES.find(e => e.id === id)));
+  return cache[id];
+}
+async function loadNeuron(l, n){
+  if (!REAL) return fakeNeuron(l, n);
+  if (!shards[l]) shards[l] = getJSON(`neurons/L${l}.json`);
+  return (await shards[l])[n];
+}
+
+/* ---------- state and helpers ---------- */
+const S = { ex:null, sel:null, hover:null, pipe:{ kind:'read', idx:0 }, openIdx:-1, prompt:'cram' };
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+const nid = c => `L${c.l}·N${c.n}`;
+const idxOf = (l, n) => S.ex.described.findIndex(c => c.l === l && c.n === n);
+const STOPS = [[0, [36, 58, 120]], [.35, [58, 107, 255]], [.7, [159, 232, 255]], [1, [255, 255, 255]]];
+function ramp(t){
+  t = Math.max(0, Math.min(1, t));
+  for (let i = 1; i < STOPS.length; i++) if (t <= STOPS[i][0]){
+    const [t0, a] = STOPS[i - 1], [t1, b] = STOPS[i], u = (t - t0) / (t1 - t0);
+    return [a[0] + (b[0] - a[0]) * u | 0, a[1] + (b[1] - a[1]) * u | 0, a[2] + (b[2] - a[2]) * u | 0];
+  } return STOPS[3][1];
+}
+
+/* ---------- field ---------- */
+const base = $('base'), ov = $('ov');
+base.width = ov.width = PW * SC; base.height = ov.height = PH * SC;
+function bloom(c, x, y, rad, rgb, a){
+  const g = c.createRadialGradient(x, y, 0, x, y, rad); g.addColorStop(0, `rgba(${rgb},${a})`); g.addColorStop(1, `rgba(${rgb},0)`);
+  c.fillStyle = g; c.beginPath(); c.arc(x, y, rad, 0, 6.2832); c.fill();
+}
+function drawField(ex){
+  const c = base.getContext('2d'); c.setTransform(SC, 0, 0, SC, 0, 0); c.globalCompositeOperation = 'source-over';
+  c.fillStyle = '#060a14'; c.fillRect(0, 0, PW, PH);
+  for (let l = 0; l < NL; l++){ if (l % 2 === 0){ c.fillStyle = 'rgba(120,150,255,.035)'; c.fillRect(LM - 4, laneY(l) - LHT / 2, LW + 8, LHT); } }
+  const ar = rng(1234); c.fillStyle = 'rgba(140,160,220,.22)';                       // texture: the many neurons that did not fire strongly
+  for (let l = 0; l < NL; l++) for (let i = 0; i < 230; i++) c.fillRect(LM + ar() * LW, laneY(l) + (ar() - .5) * 10, 1, 1);
+  // layer totals on the right
+  const tot = new Array(NL).fill(0); ex.fired.forEach(([l, , v]) => tot[l] += v / 255); const mx = Math.max(...tot);
+  c.font = '10px Instrument Sans,system-ui,sans-serif'; c.fillStyle = '#6f7ca3'; c.textBaseline = 'middle'; c.textAlign = 'left';
+  c.fillText('layer total', PW - RM + 10, 9);
+  for (let l = 0; l < NL; l++){ const w = tot[l] / mx * (RM - 18); c.fillStyle = '#2b3a66'; c.fillRect(PW - RM + 10, laneY(l) - 3, RM - 18, 6); c.fillStyle = '#7fa6ff'; c.fillRect(PW - RM + 10, laneY(l) - 3, w, 6); }
+  // glowing nodes, strongest last
+  c.globalCompositeOperation = 'lighter';
+  [...ex.fired].sort((a, b) => a[2] - b[2]).forEach(([l, n, v]) => {
+    const t = Math.pow(v / 255, 1.1), [x, y] = posXY(l, n), rgb = ramp(t).join(',');
+    bloom(c, x, y, 3 + 11 * t, rgb, .55); bloom(c, x, y, 1.2 + 2.6 * t, '255,255,255', .85);
+  });
+  c.globalCompositeOperation = 'source-over';
+  // lane labels and the residual bus
+  c.font = '10px ui-monospace,Menlo,monospace'; c.textAlign = 'right';
+  for (let l = 0; l < NL; l++){ c.fillStyle = '#6f7ca3'; c.fillText('L' + l, LM - 10, laneY(l)); }
+  const g = c.createLinearGradient(0, PH - BM, 0, TM); g.addColorStop(0, '#26407f'); g.addColorStop(1, '#9fe8ff');
+  c.fillStyle = g; c.fillRect(BUS_X - 1.5, TM - 8, 3, PH - BM - TM + 8);
+  c.fillStyle = '#9fe8ff'; c.beginPath(); c.moveTo(BUS_X - 5, TM - 8); c.lineTo(BUS_X + 5, TM - 8); c.lineTo(BUS_X, TM - 15); c.fill();
+  c.textAlign = 'left'; c.fillStyle = '#93a0c4'; c.font = '10px Instrument Sans,system-ui,sans-serif';
+  c.fillText('residual stream, read at layer 20 by the AV', BUS_X + 10, 8);
+}
+function drawOverlay(){
+  const ex = S.ex; if (!ex) return;
+  const c = ov.getContext('2d'); c.setTransform(SC, 0, 0, SC, 0, 0); c.clearRect(0, 0, PW, PH);
+  if (ex.chain.length){
+    c.strokeStyle = 'rgba(255,207,90,.7)'; c.lineWidth = 1.2; c.beginPath();
+    ex.chain.forEach((nr, k) => { const [x, y] = posXY(nr.l, nr.n); k ? c.lineTo(x, y) : c.moveTo(x, y); }); c.stroke();
+  }
+  ex.described.forEach(nr => {
+    const [x, y] = posXY(nr.l, nr.n), isSel = S.sel && S.sel.l === nr.l && S.sel.n === nr.n, isHov = S.hover && S.hover.l === nr.l && S.hover.n === nr.n;
+    c.beginPath(); c.arc(x, y, isSel ? 9 : isHov ? 8.5 : ex.chainSet.has(keyOf(nr)) ? 7.2 : 6.4, 0, 6.2832);
+    c.lineWidth = isSel ? 2.4 : 1.6; c.strokeStyle = isSel ? '#fff' : isHov ? '#fff2c2' : '#ffcf5a'; c.stroke();
+  });
+}
+const toLogical = e => { const r = ov.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * PW, (e.clientY - r.top) / r.height * PH, r]; };
+function nearest(list, lx, ly, rad){
+  let best = null, bd = rad * rad;
+  list.forEach((it, i) => { const [x, y] = posXY(it.l, it.n), d = (x - lx) ** 2 + (y - ly) ** 2; if (d < bd){ bd = d; best = i; } });
+  return best;
+}
+const tip = $('tip');
+ov.addEventListener('mousemove', e => {
+  if (!S.ex) return;
+  const [lx, ly, r] = toLogical(e), ci = nearest(S.ex.described, lx, ly, 14);
+  let hit = ci !== null ? S.ex.described[ci] : null;
+  if (!hit){ const f = S.ex.fired.map(([l, n]) => ({ l, n })), fi = nearest(f, lx, ly, 6); if (fi !== null) hit = f[fi]; }
+  S.hover = ci !== null ? { l: hit.l, n: hit.n } : null; ov.style.cursor = ci !== null ? 'pointer' : 'default'; drawOverlay();
+  if (!hit){ tip.style.display = 'none'; return; }
+  tip.innerHTML = `<b>${nid(hit)}</b><br>${ci !== null ? 'Click to read it' : 'Fired, no description stored'}`; tip.style.display = 'block';
+  tip.style.left = Math.min(e.clientX - r.left + 14, r.width - tip.offsetWidth - 6) + 'px'; tip.style.top = (e.clientY - r.top + 14) + 'px';
+});
+ov.addEventListener('mouseleave', () => { S.hover = null; tip.style.display = 'none'; drawOverlay(); });
+ov.addEventListener('click', e => { if (!S.ex) return; const [lx, ly] = toLogical(e), ci = nearest(S.ex.described, lx, ly, 14); if (ci !== null) openNeuron(ci); });
+
+/* ---------- selection and popup ---------- */
+function setSel(l, n){ S.sel = { l, n }; drawOverlay(); renderPills(); }
+const dlg = $('dlg');
+const fmtText = x => esc(x).replace(/\n+/g, ' ↵ ');
+const tokRow = nd => nd.promoted && nd.promoted.length ? `<div class="tokrow" title="Tokens this neuron’s write pushes up in the model’s output when it fires positively, read straight from its weights"><span class="toklab">Promotes</span><div class="tokchips">${nd.promoted.map(t => `<span class="tokc">${fmtText(t)}</span>`).join('')}</div>${nd.suppressed && nd.suppressed.length ? `<span class="toklab">Suppresses</span><div class="tokchips dim">${nd.suppressed.map(t => `<span class="tokc">${fmtText(t)}</span>`).join('')}</div>` : ''}</div>` : '';
+async function openNeuron(i){
+  const ex = S.ex, c = ex.described[i]; S.openIdx = i; setSel(c.l, c.n);
+  const token = `${ex.id}:${c.l}:${c.n}`; dlg.dataset.token = token;
+  $('dlg-title').textContent = nid(c);
+  $('dlg-tags').innerHTML = `${ex.cramSet.has(keyOf(c)) ? '<span class="tag gold">in the cram prompt</span>' : ''}${ex.chainSet.has(keyOf(c)) ? '<span class="tag gold">in the chain</span>' : ''}<span class="tag">${esc(ex.title)}</span>`;
+  $('dlg-body').innerHTML = '<p class="stats">Loading…</p>'; if (!dlg.open) dlg.showModal();
+  const nd = await loadNeuron(c.l, c.n); if (dlg.dataset.token !== token) return;
+  $('dlg-body').innerHTML = `
+    <div class="two">
+      <section class="dir"><h4>What it reads</h4><p>${esc(nd.read.answer)}</p><details><summary>Raw output</summary><div class="raw">${esc(nd.read.raw)}</div></details>${neuronPrompt(c, 'read')}</section>
+      <section class="dir write"><h4>What it writes</h4><p>${esc(nd.write.answer)}</p>${tokRow(nd)}<details><summary>Raw output</summary><div class="raw">${esc(nd.write.raw)}</div></details>${neuronPrompt(c, 'write')}</section>
+    </div>
+    <details open style="margin-top:10px"><summary style="cursor:pointer;font-size:13px;color:var(--muted)">Top-activating text</summary>${nd.top.map(t => `<div class="snip">${REAL ? '… ' : ''}${fmtText(t.before)}<mark>${fmtText(t.hit)}</mark>${fmtText(t.after)}${REAL ? ' …' : ''}${REAL ? '' : '<small>placeholder snippet</small>'}</div>`).join('')}</details>`;
+}
+const step = d => { const n = S.ex.described.length; openNeuron((S.openIdx + d + n) % n); };
+$('prev').onclick = () => step(-1); $('next').onclick = () => step(1); $('close').onclick = () => dlg.close();
+dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+dlg.addEventListener('keydown', e => { if (e.key === 'ArrowLeft') step(-1); if (e.key === 'ArrowRight') step(1); });
+
+const introdlg = $('introdlg');
+function seenIntro(){ try { return localStorage.getItem('nla-intro') === '1'; } catch (e) { return false; } }
+function markIntro(){ try { localStorage.setItem('nla-intro', '1'); } catch (e) {} }
+function openIntro(anchor){ introdlg.showModal(); if (anchor) setTimeout(() => { const el = $(anchor); if (el && el.scrollIntoView) el.scrollIntoView({ block:'start' }); }, 0); }
+$('introbtn').onclick = () => openIntro();
+$('introclose').onclick = $('introgo').onclick = () => introdlg.close();
+introdlg.addEventListener('close', markIntro);
+introdlg.addEventListener('click', e => { if (e.target === introdlg) introdlg.close(); });
+$('nlabtn').onclick = () => $('nladlg').showModal(); $('nlaclose').onclick = () => $('nladlg').close();
+$('nladlg').addEventListener('click', e => { if (e.target === $('nladlg')) $('nladlg').close(); });
+$('introto').onclick = e => { e.preventDefault(); introdlg.close(); $('nladlg').showModal(); };
+$('mapbtn').onclick = () => $('mapdlg').showModal(); $('mapclose').onclick = () => $('mapdlg').close();
+$('mapdlg').addEventListener('click', e => { if (e.target === $('mapdlg')) $('mapdlg').close(); });
+
+/* ---------- panels ---------- */
+function renderTabs(list){
+  $('tabs').innerHTML = list.map(m => `<button class="tab" data-id="${m.id}" aria-pressed="false">${esc(m.title)}${m.quality === 'miss' ? '<i title="The cram and chain readings miss the real reading here">misses</i>' : ''}</button>`).join('');
+  document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => openExample(b.dataset.id)));
+}
+function neuronTable(ex, list){
+  return `<table class="nl">${list.map(c => `<tr data-i="${idxOf(c.l, c.n)}" tabindex="0" role="button"><td>${nid(c)}</td></tr>`).join('')}</table>`;
+}
+function bindRows(root){
+  root.querySelectorAll('tr[data-i]').forEach(tr => { const go = () => openNeuron(+tr.dataset.i);
+    tr.addEventListener('click', go); tr.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); go(); } }); });
+}
+function renderLeft(ex){
+  const rd = (cls, title, tip, r, extra, which) =>
+    `<article class="box ${cls}"><div class="rh"><h3 title="${esc(tip)}">${title}</h3>${which ? `<button class="sm pbtn" data-w="${which}">How it’s built</button>` : ''}</div><p class="ans clamp">${esc(r.answer)}</p><button class="more" hidden>Show more</button><details><summary>Raw output</summary><div class="raw">${esc(r.raw)}</div></details>${extra || ''}</article>`;
+  $('left').innerHTML =
+    `<div class="box text"><h3>Text · ${ex.ntok} tokens</h3><div class="t clamp">${esc(ex.text)}</div><button class="more" hidden>Show more</button></div>` +
+    rd('real', 'Real residual', 'The reader on the actual layer-20 activation, averaged over the text', ex.readings.real) +
+    rd('cramc', 'Cram: 30 neurons', 'Each neuron as a read and a write soft token, in one prompt', ex.readings.cram, `<details><summary>The 30 neurons</summary>${neuronTable(ex, ex.cram)}</details>`, 'cram') +
+    rd('chainc', 'Chain: 6 layers', 'The strongest neuron of each of the 6 strongest layers', ex.readings.chain, `<details><summary>The 6 neurons</summary>${neuronTable(ex, ex.chain)}</details>`, 'chain');
+  bindRows($('left'));
+  document.querySelectorAll('#left .pbtn').forEach(b => b.onclick = () => openIntro('intro-' + b.dataset.w));
+  document.querySelectorAll('#left .more').forEach(btn => {
+    const t = btn.previousElementSibling; if (t.scrollHeight > t.clientHeight + 2) btn.hidden = false;
+    btn.onclick = () => { const o = t.classList.toggle('open'); btn.textContent = o ? 'Show less' : 'Show more'; };
+  });
+}
+function renderPills(){
+  const ex = S.ex; if (!ex) return;
+  $('pills').innerHTML = ex.described.map((c, i) => `<button class="pill ${ex.chainSet.has(keyOf(c)) ? 'chain' : ''} ${S.sel && S.sel.l === c.l && S.sel.n === c.n ? 'on' : ''}" data-i="${i}">${nid(c)}</button>`).join('');
+  $('pills').querySelectorAll('.pill').forEach(b => {
+    b.onclick = () => openNeuron(+b.dataset.i);
+    b.onmouseenter = () => { const c = ex.described[+b.dataset.i]; S.hover = { l:c.l, n:c.n }; drawOverlay(); };
+    b.onmouseleave = () => { S.hover = null; drawOverlay(); };
+  });
+}
+const SYS = 'You are an expert investigator. You are able to piece together ambiguous outputs and find the common theme. YOU PRIORITIZE BEING CLEAR AND FLUENT. Your output needs to be readable and professional, not all over the place.';
+const USERP = 'What do all of these signals have in common? Name the shared concept, then describe it in detail.';
+function stepsFor(kind, c){
+  const who = c ? `${nid(c)}’s` : 'the neuron’s', lay = c ? `layer ${c.l}’s` : 'its layer’s';
+  const tail = [['Translate it', 'map-a0.5 carries it into layer-20 space.'], ['Set its scale', 'Normalize, then place at the typical residual size.'], ['Inject', 'It takes the place of one token embedding.']];
+  return [kind === 'read' ? ['Take the gate row', `${who} input weights in ${lay} MLP.`] : ['Take the down column', `${who} output weights: the direction it adds to the residual.`], ...tail];
+}
+const pipelineHTML = (c, kind) => `<div class="pipe ${kind === 'read' ? '' : 'write'}">${stepsFor(kind, c).map((t, i) => `<div class="step"><b>${i + 1}. ${t[0]}</b>${t[1]}</div>`).join('')}</div>`;
+const neuronPrompt = (c, kind) => `<details class="pc" open><summary>Prompt and construction</summary>
+  <div class="promptline">${esc(USERP)}<br>&lt;concept&gt; <span class="chip ${kind}">${nid(c)} ${kind}</span> &lt;/concept&gt;</div>
+  <ol class="steps">${stepsFor(kind, c).map(t => `<li><b>${t[0]}.</b> ${t[1]}</li>`).join('')}</ol></details>`;
+$('intro-vec').innerHTML = `<div class="rowlab read">Read</div>${pipelineHTML(null, 'read')}<div class="rowlab write">Write</div>${pipelineHTML(null, 'write')}`;
+$('colablink').href = $('colab2').href = COLAB_URL;
+
+const promptList = () => S.prompt === 'cram' ? S.ex.cram : S.ex.chain;
+function renderPrompt(){
+  const ex = S.ex; if (!ex) return;
+  const list = promptList(), show = list.slice(0, 3);
+  const chips = show.map((nr, i) => ['read', 'write'].map(k => `<button class="chip ${k}" data-i="${i}" title="Open ${nid(nr)}">${nid(nr)} ${k}</button>`).join('')).join(' ');
+  $('anat').innerHTML = `<div class="promptline">${esc(USERP)}<br>&lt;concept&gt; ${chips} <span class="chip more">+ ${list.length * 2 - 6} more</span> &lt;/concept&gt;</div>
+    <details class="sys"><summary style="color:var(--muted);cursor:pointer">System prompt</summary><div class="raw">${esc(SYS)}</div></details>`;
+  $('anat').querySelectorAll('.chip[data-i]').forEach(b => b.addEventListener('click', () => { const nr = list[+b.dataset.i]; openNeuron(idxOf(nr.l, nr.n)); }));
+}
+document.querySelectorAll('.seg button').forEach(b => b.onclick = () => {
+  S.prompt = b.dataset.w; document.querySelectorAll('.seg button').forEach(x => x.setAttribute('aria-pressed', x === b)); renderPrompt();
+});
+async function openExample(id){
+  document.querySelectorAll('.tab').forEach(b => b.setAttribute('aria-pressed', b.dataset.id === id));
+  const ex = await loadExample(id); S.ex = ex; S.sel = null; S.hover = null; S.pipe = { kind:'read', idx:0 };
+  renderLeft(ex); drawField(ex); drawOverlay(); renderPills(); renderPrompt(); history.replaceState(null, '', '#' + id);
+}
+(async () => { const list = await loadManifest(); $('proto').hidden = REAL; renderTabs(list); const want = location.hash.slice(1); await openExample(list.some(m => m.id === want) ? want : list[0].id); if (!seenIntro()) introdlg.showModal(); })();
+</script>
+</body>
+</html>
