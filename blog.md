@@ -4,7 +4,7 @@ Open the [2019 Raptors example](index.html#raptors), choose Chain, and find neur
 
 What would you predict if you’d only seen that description?
 
-In [a post on X](https://x.com/frnscoz/status/2117478907096035643), Francesco Zaffino proposes that a natural language autoencoder can pick up clues about what excites a neuron from its weights alone. The interesting part of the [accompanying explorer](https://huggingface.co/spaces/epicfz/NLANeurons) is that you can check the guess against passages where the neuron actually fired.
+A natural language autoencoder can use a neuron’s weights to predict what might activate it. You can test that prediction by comparing the description with passages where the neuron fired.
 
 ## What the reader gets to see
 
